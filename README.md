@@ -51,6 +51,9 @@ Build local archives with `scripts/package-macos.sh` on Apple Silicon or
 `scripts/package-windows.sh` for Windows x64. Both packages include the
 credential helper. The Chromium engine dominates archive size, and the
 packages omit source maps, compiler output, build dependencies, and the SWF.
+For a VN Revival upload, pass `--vnrevival-release` to either packaging script.
+This requires a clean checkout and the exact commit on the public GitHub origin.
+The upload ZIPs include source provenance and are written under `dist/vnrevival/`.
 
 Browser save import and full gameplay coverage are pending. HTML fields
 whose parsed text differs from the Flash snapshot fall back to escaped

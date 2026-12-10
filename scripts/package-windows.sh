@@ -4,11 +4,21 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 version="$(node -p 'require("./package.json").version')"
-archive="$root/dist/CoC1-Translator-Windows-x64-$version.zip"
+output="$root/dist"
+if [[ "${1:-}" == --vnrevival-release && "$#" -eq 1 ]]; then
+  output="$output/vnrevival"
+elif [[ "$#" -ne 0 ]]; then
+  printf '%s\n' 'Usage: scripts/package-windows.sh [--vnrevival-release]' >&2
+  exit 2
+fi
+archive="$output/CoC1-Translator-Windows-x64-$version.zip"
 [[ ! -e "$archive" ]] || { printf '%s\n' "Archive already exists: $archive" >&2; exit 1; }
 work="$(mktemp -d "$root/.build/package-windows.XXXXXXXX")"
 inputs="$root/.build/package-inputs"
 mkdir -p "$inputs"
+if [[ "$#" -eq 1 ]]; then
+  python3 -B scripts/write-release-provenance.py windows "$work/vnrevival-release.json"
+fi
 
 fetch_artifact() {
   local file="$1" url="$2" checksum="$3"
@@ -38,10 +48,13 @@ scripts/stage-app.sh "$target/resources/app"
 mkdir -p "$target/resources/app/src/compat/src"
 cp "$root/src/compat/src/"{local_service.py,openai-compatible.json} "$target/resources/app/src/compat/src/"
 (cd "$work" && zip -q -r "$work/verified.zip" "CoC1 Translator")
+if [[ "$#" -eq 1 ]]; then
+  (cd "$work" && zip -q "$work/verified.zip" vnrevival-release.json)
+fi
 unzip -tq "$work/verified.zip"
 size="$(wc -c < "$work/verified.zip" | tr -d '[:space:]')"
 [[ "$size" -le 200000000 ]] || { printf 'Archive too large: %s bytes\n' "$size" >&2; exit 1; }
-mkdir -p "$root/dist"
+mkdir -p "$output"
 mv "$work/verified.zip" "$archive"
 shasum -a 256 "$archive"
 printf 'Archive size: %s bytes\n' "$size"

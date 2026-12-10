@@ -5,9 +5,19 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]
 version="$(node -p 'require("./package.json").version')"
-archive="$root/dist/CoC1-Translator-macOS-arm64-$version.zip"
+output="$root/dist"
+if [[ "${1:-}" == --vnrevival-release && "$#" -eq 1 ]]; then
+  output="$output/vnrevival"
+elif [[ "$#" -ne 0 ]]; then
+  printf '%s\n' 'Usage: scripts/package-macos.sh [--vnrevival-release]' >&2
+  exit 2
+fi
+archive="$output/CoC1-Translator-macOS-arm64-$version.zip"
 [[ ! -e "$archive" ]] || { printf '%s\n' "Archive already exists: $archive" >&2; exit 1; }
 work="$(mktemp -d "$root/.build/package-macos.XXXXXXXX")"
+if [[ "$#" -eq 1 ]]; then
+  python3 -B scripts/write-release-provenance.py macos "$work/vnrevival-release.json"
+fi
 bundle="$work/CoC1 Translator.app"
 resources="$bundle/Contents/Resources"
 packer="$root/.build/packaging-env/bin/pyinstaller"
@@ -31,8 +41,11 @@ plutil -replace CFBundleShortVersionString -string "$version" "$bundle/Contents/
 codesign --force --deep --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
 "$bundle/Contents/MacOS/CoC1 Translator" --check-installation
-mkdir -p "$root/dist"
+mkdir -p "$output"
 ditto -c -k --keepParent --sequesterRsrc "$bundle" "$work/verified.zip"
+if [[ "$#" -eq 1 ]]; then
+  (cd "$work" && zip -q "$work/verified.zip" vnrevival-release.json)
+fi
 size="$(stat -f '%z' "$work/verified.zip")"
 [[ "$size" -le 200000000 ]] || { printf 'Archive too large: %s bytes\n' "$size" >&2; exit 1; }
 mv "$work/verified.zip" "$archive"
