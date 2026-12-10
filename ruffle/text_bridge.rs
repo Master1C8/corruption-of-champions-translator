@@ -11,6 +11,7 @@ struct Field {
     device_font: bool,
     geometry: [f64; 5],
     hidden: bool,
+    occlusion: Option<[f64; 4]>,
 }
 
 #[derive(Deserialize)]
@@ -28,8 +29,8 @@ pub(super) fn call(handle: &RuffleHandle, name: &str, args: &[JsValue]) -> Optio
         "vnrevivalTextSnapshot" => Some(
             handle.with_core_mut(|core| {
                 let fields: Vec<_> = core.vnrevival_text_snapshot().into_iter()
-                    .map(|(id, kind, text, html, device_font, geometry, hidden)| Field {
-                        id, kind, text, html, device_font, geometry, hidden
+                    .map(|(id, kind, text, html, device_font, geometry, hidden, occlusion)| Field {
+                        id, kind, text, html, device_font, geometry, hidden, occlusion
                     }).collect();
                 serde_wasm_bindgen::to_value(&fields)
                     .unwrap_or(JsValue::UNDEFINED)

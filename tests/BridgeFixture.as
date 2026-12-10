@@ -26,19 +26,30 @@ package {
             label.width = 170;
             button.addChild(label);
 
+            var popup:Sprite = new Sprite();
+            popup.y = 160;
+            popup.mouseEnabled = false;
+            popup.mouseChildren = false;
+            var background:Sprite = new Sprite();
+            background.name = "popUpBG";
+            background.graphics.beginFill(0xDFC190);
+            background.graphics.drawRect(0, 0, 220, 60);
+            background.graphics.endFill();
+            popup.addChild(background);
+
             var tooltip:TextField = new TextField();
             tooltip.name = "mouseOverText";
             tooltip.text = "Advance to the next scene";
             tooltip.width = 200;
-            tooltip.y = 160;
-            tooltip.visible = false;
-            tooltip.mouseEnabled = false;
-            addChild(tooltip);
+            tooltip.x = 10;
+            popup.visible = false;
+            popup.addChild(tooltip);
+            addChild(popup);
             button.addEventListener(MouseEvent.ROLL_OVER, function(event:MouseEvent):void {
-                tooltip.visible = true;
+                popup.visible = true;
             });
             button.addEventListener(MouseEvent.ROLL_OUT, function(event:MouseEvent):void {
-                tooltip.visible = false;
+                popup.visible = false;
             });
 
             button.addEventListener(MouseEvent.CLICK, function(event:MouseEvent):void {

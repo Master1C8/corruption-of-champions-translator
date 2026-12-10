@@ -49,9 +49,12 @@ async function run(contents) {
     const translatedButton = labelText;
     await move(target);
     await waitFor(tooltipInMirror, value => value === true, 4000, "the hover tooltip to appear");
+    await waitFor(() => execute('document.getElementById("translated-scene").style.clipPath'),
+      value => value.startsWith("polygon"), 4000, "the tooltip background mask");
     assert.equal(await translatedButton(), "Далее", "Showing a tooltip must keep the translated button");
     await move({ x: target.x + 350, y: target.y });
     await waitFor(tooltipInMirror, value => value === false, 4000, "the hover tooltip to disappear");
+    assert.equal(await execute('document.getElementById("translated-scene").style.clipPath'), "");
     assert.equal(await translatedButton(), "Далее", "Hiding a tooltip must keep the translated button");
     await move(target);
     await contents.debugger.sendCommand("Input.dispatchMouseEvent",
@@ -105,7 +108,8 @@ async function runOnline(contents) {
       if (url.host !== "translate.googleapis.com") return originalFetch(input, init);
       const source = url.searchParams.get("q");
       const translation = source === ${JSON.stringify(button.text.replace(/\s+/g, " ").trim())}
-        ? ${JSON.stringify(probeText)} : source;
+        ? ${JSON.stringify(probeText)} : source?.startsWith("Corruption of Champions")
+          ? ${JSON.stringify("Строка тестового перевода 123 ".repeat(90))} : source;
       return Promise.resolve(new Response(JSON.stringify([[[translation]]])));
     };
     const language = document.getElementById("vnrevival-translator-coc1").shadowRoot.querySelector(".language");
@@ -115,6 +119,7 @@ async function runOnline(contents) {
   await waitFor(() => execute('document.querySelector("#translated-text [data-kind=control]")?.textContent'),
     text => text === probeText, 15000, "Russian display text");
   assert.ok((await execute(snapshot)).some(field => field.id === button.id && field.hidden && field.text === button.text));
+  await verifyTooltipOcclusion(contents);
   await execute(`(() => {
     const language = document.getElementById("vnrevival-translator-coc1").shadowRoot.querySelector(".language");
     language.value = "en";
@@ -196,6 +201,57 @@ async function runOnline(contents) {
     field.id === button.id && field.text === button.text && !field.hidden));
   assert.equal(await execute('document.querySelectorAll("#translated-text .translated-field").length'), 0);
   console.log("Fenoxo menu: Chinese, Vietnamese, Hebrew, Arabic, and English restoration passed");
+}
+
+async function verifyTooltipOcclusion(contents) {
+  const execute = source => contents.executeJavaScript(source);
+  await waitFor(() => execute('!!document.querySelector("#translated-scene [data-kind=story]")'),
+    Boolean, 15000, "Russian story text for tooltip occlusion");
+  const viewport = await execute("({width:innerWidth,height:innerHeight})");
+  const scale = Math.min(viewport.width / 1000, viewport.height / 800);
+  const button = {
+    x: Math.round((viewport.width - 1000 * scale) / 2 + 914 * scale),
+    y: Math.round((viewport.height - 800 * scale) / 2 + 687 * scale)
+  };
+  const clip = 'document.getElementById("translated-scene").style.clipPath';
+  contents.debugger.attach();
+  try {
+    await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...button });
+    const fields = await waitFor(() => execute(snapshot),
+      values => values?.some(field => field.kind === "tooltip" && field.occlusion), 4000,
+      "the real Instructions tooltip and its Flash background");
+    const [left, top, width, height] = fields.find(field => field.kind === "tooltip").occlusion;
+    const x = Math.ceil(left * viewport.width) + 8;
+    const y = Math.ceil(top * viewport.height) + 8;
+    const region = {
+      x, y,
+      width: Math.floor(Math.min(left + width, 1) * viewport.width) - x - 8,
+      height: Math.floor(Math.min(top + height, 1) * viewport.height) - y - 8
+    };
+    const mask = await waitFor(() => execute(clip), value => value.startsWith("polygon"),
+      4000, "the native tooltip occlusion mask");
+    const pixels = async () => (await contents.capturePage(region)).toBitmap();
+    const clipped = await pixels();
+    const visibility = 'document.getElementById("translated-scene").style.visibility';
+    await execute(`${visibility} = "hidden"`);
+    try {
+      assert.ok(clipped.equals(await pixels()), "The popup interior must match the view with the story hidden.");
+    } finally {
+      await execute(`${visibility} = ""`);
+    }
+    await execute(`${clip} = "none"`);
+    try {
+      const unclipped = await pixels();
+      assert.ok(!clipped.equals(unclipped), "The story must overlap the popup in the unmasked control.");
+    } finally {
+      await execute(`${clip} = ${JSON.stringify(mask)}`);
+    }
+    await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", x: 180, y: 200 });
+    await waitFor(() => execute(clip), value => value === "", 4000, "the popup mask to clear");
+  } finally {
+    contents.debugger.detach();
+  }
+  console.log("Fenoxo Instructions tooltip: background masks the story and hover exit clears the mask");
 }
 
 async function retryDownload(contents) {

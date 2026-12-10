@@ -1,5 +1,5 @@
     /// Reads eligible read-only text fields from the stage display list.
-    pub fn vnrevival_text_snapshot(&mut self) -> Vec<(String, &'static str, String, Option<String>, bool, [f64; 5], bool)> {
+    pub fn vnrevival_text_snapshot(&mut self) -> Vec<(String, &'static str, String, Option<String>, bool, [f64; 5], bool, Option<[f64; 4]>)> {
         self.mutate_with_update_context(|context| {
             let mut output = Vec::new();
             let stage = DisplayObject::Stage(context.stage);
@@ -19,7 +19,22 @@
                         bounds.width().to_pixels() / width, bounds.height().to_pixels() / height,
                         size * f64::from(view.d.abs()) / height,
                     ];
-                    output.push((id, kind, text, html, field.is_device_font(), geometry, field.vnrevival_text_hidden()));
+                    let occlusion = if kind == "tooltip" {
+                        field.parent().and_then(|parent| parent.as_container()).and_then(|container| {
+                            let background = container.iter_render_list().find(|child| {
+                                child.visible() && child.name().is_some_and(|name| name.to_utf8_lossy() == "popUpBG")
+                            })?;
+                            let bounds = view * background.world_bounds(crate::display_object::BoundsMode::Engine);
+                            Some([
+                                bounds.x_min.to_pixels() / width, bounds.y_min.to_pixels() / height,
+                                bounds.width().to_pixels() / width, bounds.height().to_pixels() / height,
+                            ])
+                        })
+                    } else {
+                        None
+                    };
+                    output.push((id, kind, text, html, field.is_device_font(), geometry,
+                        field.vnrevival_text_hidden(), occlusion));
                 }
             });
             output

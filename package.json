@@ -1,6 +1,6 @@
 {
   "name": "coc1-translator",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Desktop realtime translator for the Fenoxo Corruption of Champions player",
   "main": "src/desktop/main.cjs",

@@ -6,6 +6,7 @@ const retry = document.getElementById("retry-load");
 retry.addEventListener("click", () => location.reload());
 const mirror = document.getElementById("text-fields");
 const translationLayer = document.getElementById("translated-text");
+const sceneLayer = document.getElementById("translated-scene");
 const mirroredFields = new Map();
 let generation = 0;
 let ready = false;
@@ -76,6 +77,7 @@ async function start() {
   const present = (field, hidden) => api.callExternalInterface("vnrevivalTextPresentation", field.id, field.text, hidden);
   const overlays = new Map();
   const overlayLayouts = new WeakMap();
+  let sceneClip = "";
   const bridge = new TextSession({
     snapshot,
     write: payload => api.callExternalInterface("vnrevivalTextWrite", payload)
@@ -97,6 +99,24 @@ async function start() {
   function removeOverlay(id) {
     overlays.get(id)?.remove();
     overlays.delete(id);
+  }
+
+  function clipBehindTooltip(fields) {
+    const bounds = fields.find(field => field.kind === "tooltip" && field.occlusion)?.occlusion;
+    let clip = "";
+    if (bounds) {
+      const [x, y, width, height] = bounds;
+      const percent = value => `${Math.max(0, Math.min(value, 1)) * 100}%`;
+      const left = percent(x);
+      const top = percent(y);
+      const right = percent(x + width);
+      const bottom = percent(y + height);
+      clip = `polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})`;
+    }
+    if (sceneClip !== clip) {
+      sceneLayer.style.clipPath = clip;
+      sceneClip = clip;
+    }
   }
 
   function placeOverlay(element, [left, top, width, height, fontSize]) {
@@ -133,7 +153,7 @@ async function start() {
           overlay = document.createElement("div");
           overlay.className = "translated-field";
           overlay.dataset.kind = field.kind;
-          translationLayer.append(overlay);
+          (field.kind === "tooltip" ? translationLayer : sceneLayer).append(overlay);
           overlays.set(field.id, overlay);
         }
         if (overlay.lang !== language) {
@@ -182,6 +202,7 @@ async function start() {
     const scene = bridge.poll(fields);
     if (!scene?.fields.length && !ready) return;
     if (Array.isArray(fields)) {
+      clipBehindTooltip(fields);
       if (scene && scene.generation !== generation) {
         for (const id of overlays.keys()) removeOverlay(id);
       }
