@@ -13,6 +13,8 @@ revision in `scripts/patch-ruffle.py`.
 
 ## Run a packaged build
 
+See the [0.1.7 recovery record](ARCHIVE.md) for release checksums and rebuild steps.
+
 - macOS on Apple Silicon: extract the ZIP and open **CoC1 Translator.app**.
 - Windows x64: extract the full ZIP and open **CoC1 Translator.exe** inside
   the extracted directory. Leave the resources alongside the EXE.
