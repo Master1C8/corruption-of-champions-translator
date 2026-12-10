@@ -36,10 +36,25 @@ web = prepare("web/src/lib.rs", [
                  '            return result;\n'
                  '        }\n' + web_anchor),
 ])
+edit_text = prepare("core/src/display_object/edit_text.rs", [
+    ("        const CONDENSE_WHITE = 1 << 13;", "        const VNREVIVAL_TEXT_HIDDEN = 1 << 2;\n        const CONDENSE_WHITE = 1 << 13;"),
+    ("    pub fn new_text_format(self) -> TextFormat {", """    pub fn vnrevival_text_hidden(self) -> bool {
+        self.0.flags.get().contains(EditTextFlag::VNREVIVAL_TEXT_HIDDEN)
+    }
+
+    pub fn vnrevival_set_text_hidden(self, hidden: bool) {
+        self.set_flag(EditTextFlag::VNREVIVAL_TEXT_HIDDEN, hidden);
+        self.invalidate_cached_bitmap();
+    }
+
+    pub fn new_text_format(self) -> TextFormat {"""),
+    ("        self.render_text(context, &mut render_state);",
+     "        if !self.vnrevival_text_hidden() {\n            self.render_text(context, &mut render_state);\n        }"),
+])
 bridge = tree / "web/src/text_bridge.rs"
 bridge_source = (ROOT / "ruffle/text_bridge.rs").read_text()
 if bridge.exists() and bridge.read_text() != bridge_source:
     raise SystemExit("Ruffle already has a different text bridge")
 
-for path, source in (core, web, (bridge, bridge_source)):
+for path, source in (core, web, edit_text, (bridge, bridge_source)):
     path.write_text(source)

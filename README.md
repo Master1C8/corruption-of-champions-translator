@@ -53,3 +53,9 @@ packages omit source maps, compiler output, build dependencies, and the SWF.
 Browser save import and full gameplay coverage are pending. HTML fields
 whose parsed text differs from the Flash snapshot fall back to escaped
 translated text. Exact original markup is used when restoring the field.
+
+Chromium lays out right-to-left translations over their original Flash text
+fields. Those translations use plain text to preserve bidirectional ordering
+across segments. The Flash fields keep their original text and input behavior.
+The online smoke test checks Hebrew and Arabic controls, story scrolling, and
+restoration of the English display.

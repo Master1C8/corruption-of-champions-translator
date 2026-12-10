@@ -117,6 +117,76 @@ async function runOnline(contents) {
     field.id === button.id && field.text === button.text && field.html === button.html
     && field.device_font === button.device_font));
   console.log("Fenoxo menu: mocked translation reached Flash and original text and font were restored");
+  for (const [language, sample] of [["he", "שלום 123 (Data)"], ["ar", "مرحبا 123 (Data)"]]) {
+    await execute(`(() => {
+      window.fetch = input => {
+        const url = new URL(input, location.href);
+        if (url.host !== "translate.googleapis.com") throw new Error("Unexpected network request");
+        const source = url.searchParams.get("q");
+        const translated = source === ${JSON.stringify(button.text.replace(/\s+/g, " ").trim())}
+          ? ${JSON.stringify(sample)} : source?.startsWith("Corruption of Champions")
+            ? ${JSON.stringify(Array(24).fill(sample).join("\n"))} : source;
+        return Promise.resolve(new Response(JSON.stringify([[[translated]]])));
+      };
+      const language = document.getElementById("vnrevival-translator-coc1").shadowRoot.querySelector(".language");
+      language.value = ${JSON.stringify(language)};
+      language.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    const visual = await waitFor(() => execute(`(() => {
+      const item = [...document.querySelectorAll("#rtl-text .rtl-field")].find(
+        node => node.textContent === ${JSON.stringify(sample)});
+      if (!item) return null;
+      const bounds = item.getBoundingClientRect();
+      const range = document.createRange();
+      range.setStart(item.firstChild, 0);
+      range.setEnd(item.firstChild, 1);
+      const first = range.getBoundingClientRect().left;
+      range.setStart(item.firstChild, 1);
+      range.setEnd(item.firstChild, 2);
+      return { direction: getComputedStyle(item).direction, first,
+        second: range.getBoundingClientRect().left,
+        x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+    })()`), Boolean, 15000, `${language} display text`);
+    assert.equal(visual.direction, "rtl");
+    assert.ok(visual.first > visual.second, "RTL letters must advance right to left.");
+    assert.ok(visual.width > 0 && visual.height > 0);
+    const flash = (await execute(snapshot)).find(field => field.id === button.id);
+    assert.equal(flash.text, button.text);
+    assert.equal(flash.hidden, true);
+    const storyOverlay = 'document.querySelector(\'#rtl-text [data-kind="story"]\')';
+    const storyBounds = await waitFor(() => execute(`(() => {
+      const node = ${storyOverlay};
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      return { overflows: node.scrollHeight > node.clientHeight,
+        x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    })()`), value => value?.overflows, 15000, `${language} wrapping and scrolling`);
+    contents.debugger.attach();
+    try {
+      await contents.debugger.sendCommand("Input.dispatchMouseEvent", {
+        type: "mouseWheel", x: storyBounds.x, y: storyBounds.y, deltaX: 0, deltaY: 240
+      });
+      await waitFor(() => execute(`${storyOverlay}?.scrollTop`), value => value > 0,
+        4000, `${language} story scrolling`);
+    } finally {
+      contents.debugger.detach();
+    }
+    if (process.env.COC1_RTL_EVIDENCE) {
+      const file = require("node:path").join(process.env.COC1_RTL_EVIDENCE, `fenoxo-fixed-${language}.png`);
+      const screenshot = await contents.capturePage();
+      require("node:fs").writeFileSync(file, screenshot.toPNG());
+      console.log("RTL bounds:", language, visual);
+    }
+  }
+  await execute(`(() => {
+    const language = document.getElementById("vnrevival-translator-coc1").shadowRoot.querySelector(".language");
+    language.value = "en";
+    language.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await waitFor(() => execute(snapshot), fields => fields?.some(field =>
+    field.id === button.id && field.text === button.text && !field.hidden));
+  assert.equal(await execute('document.querySelectorAll("#rtl-text .rtl-field").length'), 0);
+  console.log("Fenoxo menu: Hebrew, Arabic, and English restoration passed");
 }
 
 async function retryDownload(contents) {

@@ -5,6 +5,7 @@ const statusMessage = document.getElementById("status-message");
 const retry = document.getElementById("retry-load");
 retry.addEventListener("click", () => location.reload());
 const mirror = document.getElementById("text-fields");
+const rtlLayer = document.getElementById("rtl-text");
 const mirroredFields = new Map();
 let generation = 0;
 let ready = false;
@@ -71,10 +72,47 @@ async function start() {
   const player = ruffle.createPlayer();
   document.getElementById("player").append(player);
   const api = player.ruffle();
+  const snapshot = () => api.callExternalInterface("vnrevivalTextSnapshot");
+  const present = (field, hidden) => api.callExternalInterface("vnrevivalTextPresentation", field.id, field.text, hidden);
+  const overlays = new Map();
+  const overlayLayouts = new WeakMap();
   const bridge = new TextSession({
-    snapshot: () => api.callExternalInterface("vnrevivalTextSnapshot"),
+    snapshot,
     write: payload => api.callExternalInterface("vnrevivalTextWrite", payload)
   });
+
+  player.addEventListener("wheel", event => {
+    for (const overlay of overlays.values()) {
+      if (overlay.dataset.kind !== "story") continue;
+      const rect = overlay.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right
+        || event.clientY < rect.top || event.clientY > rect.bottom) continue;
+      overlay.scrollBy(0, event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1));
+      event.preventDefault();
+      event.stopPropagation();
+      break;
+    }
+  }, { capture: true, passive: false });
+
+  function removeOverlay(id) {
+    overlays.get(id)?.remove();
+    overlays.delete(id);
+  }
+
+  function placeOverlay(element, [left, top, width, height, fontSize]) {
+    const pixels = Math.max(1, fontSize * rtlLayer.clientHeight);
+    const layout = [left, top, width, height, pixels, rtlLayer.clientWidth].join(",");
+    if (overlayLayouts.get(element) === layout) return;
+    overlayLayouts.set(element, layout);
+    element.style.left = `${left * 100}%`;
+    element.style.top = `${top * 100}%`;
+    element.style.width = `${width * 100}%`;
+    element.style.height = `${height * 100}%`;
+    element.style.fontSize = `${pixels}px`;
+    if (element.dataset.kind === "control" && element.scrollWidth > element.clientWidth) {
+      element.style.fontSize = `${Math.max(1, pixels * element.clientWidth / element.scrollWidth)}px`;
+    }
+  }
 
   new MutationObserver(records => {
     const elements = new Set(records.filter(record => record.type === "characterData")
@@ -83,6 +121,32 @@ async function start() {
       const original = element?.source;
       if (!original || element.parentElement !== mirror) continue;
       const text = element.textContent;
+      const language = element.dataset.vnrevivalLanguage;
+      if (text !== original.text && window.VNRevivalTranslationCore.isRtlLanguage(language)) {
+        const field = bridge.currentField(generation, original.id);
+        if (!field?.geometry || !present(field, true)) continue;
+        let overlay = overlays.get(field.id);
+        if (!overlay) {
+          overlay = document.createElement("div");
+          overlay.className = "rtl-field";
+          overlay.dataset.kind = field.kind;
+          overlay.dir = "rtl";
+          rtlLayer.append(overlay);
+          overlays.set(field.id, overlay);
+        }
+        overlay.lang = language;
+        if (overlay.textContent !== text) {
+          overlay.textContent = text;
+          overlayLayouts.delete(overlay);
+        }
+        placeOverlay(overlay, field.geometry);
+        continue;
+      }
+      if (overlays.has(original.id)) {
+        const field = bridge.currentField(generation, original.id);
+        if (field) present(field, false);
+        removeOverlay(original.id);
+      }
       const html = text === original.text ? original.html
         : original.html == null ? null : (element.rebuildHtml?.() ?? encodeText(text));
       const device_font = original.device_font || (text !== original.text && /[^\x00-\x7f]/.test(text));
@@ -105,8 +169,25 @@ async function start() {
       clearInterval(timer);
       return;
     }
-    const scene = bridge.poll();
+    const fields = snapshot();
+    const scene = bridge.poll(fields);
     if (!scene?.fields.length && !ready) return;
+    if (Array.isArray(fields)) {
+      if (scene && scene.generation !== generation) {
+        for (const id of overlays.keys()) removeOverlay(id);
+      }
+      const visibleIds = new Set();
+      for (const field of fields) {
+        visibleIds.add(field.id);
+        const overlay = overlays.get(field.id);
+        if (overlay && field.hidden) placeOverlay(overlay, field.geometry);
+        else if (overlay) removeOverlay(field.id);
+        else if (field.hidden) present(field, false);
+      }
+      for (const id of overlays.keys()) {
+        if (!visibleIds.has(id)) removeOverlay(id);
+      }
+    }
     if (scene) updateMirror(scene);
     ready = true;
     status.hidden = true;

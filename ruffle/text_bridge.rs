@@ -9,6 +9,8 @@ struct Field {
     text: String,
     html: Option<String>,
     device_font: bool,
+    geometry: [f64; 5],
+    hidden: bool,
 }
 
 #[derive(Deserialize)]
@@ -26,11 +28,25 @@ pub(super) fn call(handle: &RuffleHandle, name: &str, args: &[JsValue]) -> Optio
         "vnrevivalTextSnapshot" => Some(
             handle.with_core_mut(|core| {
                 let fields: Vec<_> = core.vnrevival_text_snapshot().into_iter()
-                    .map(|(id, kind, text, html, device_font)| Field { id, kind, text, html, device_font }).collect();
+                    .map(|(id, kind, text, html, device_font, geometry, hidden)| Field {
+                        id, kind, text, html, device_font, geometry, hidden
+                    }).collect();
                 serde_wasm_bindgen::to_value(&fields)
                     .unwrap_or(JsValue::UNDEFINED)
             }).unwrap_or(JsValue::UNDEFINED)
         ),
+        "vnrevivalTextPresentation" => {
+            let id = args.first().and_then(JsValue::as_string);
+            let expected = args.get(1).and_then(JsValue::as_string);
+            let hidden = args.get(2).and_then(JsValue::as_bool);
+            let applied = match (id, expected, hidden) {
+                (Some(id), Some(expected), Some(hidden)) => handle.with_core_mut(|core| {
+                    core.vnrevival_text_presentation(&id, &expected, hidden)
+                }).unwrap_or(false),
+                _ => false,
+            };
+            Some(JsValue::from_bool(applied))
+        }
         "vnrevivalTextWrite" => {
             let write = args.first().cloned().and_then(|value| {
                 serde_wasm_bindgen::from_value::<Write>(value).ok()

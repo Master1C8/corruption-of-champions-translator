@@ -9,8 +9,7 @@ export class TextSession {
     this.#bridge = bridge;
   }
 
-  poll() {
-    const fields = this.#bridge.snapshot();
+  poll(fields = this.#bridge.snapshot()) {
     if (!Array.isArray(fields)) return null;
     if (this.#initialized && fields.length === this.#fields.size && fields.every(field => {
       const prior = this.#fields.get(field.id)?.displayed;
@@ -41,17 +40,22 @@ export class TextSession {
   }
 
   apply(generation, id, replacement) {
-    if (generation !== this.#generation) return false;
     const field = this.#fields.get(id);
     if (!field || sameField(field.displayed, replacement)) return false;
-    const current = this.#bridge.snapshot();
-    if (!Array.isArray(current) || !this.#matchesScene(current)
-      || !sameField(field.displayed, current.find(candidate => candidate.id === id))) return false;
-    if (!this.#write(field.displayed, replacement)) return false;
+    const current = this.currentField(generation, id);
+    if (!current || !this.#write(current, replacement)) return false;
     const displayed = this.#read(id);
     if (!displayed) return false;
     field.displayed = displayed;
     return true;
+  }
+
+  currentField(generation, id) {
+    if (generation !== this.#generation) return null;
+    const fields = this.#bridge.snapshot();
+    if (!Array.isArray(fields) || !this.#matchesScene(fields)) return null;
+    const current = fields.find(candidate => candidate.id === id);
+    return sameField(this.#fields.get(id)?.displayed, current) ? current : null;
   }
 
   #matchesScene(fields) {

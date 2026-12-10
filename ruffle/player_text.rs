@@ -1,17 +1,46 @@
     /// Reads eligible read-only text fields from the stage display list.
-    pub fn vnrevival_text_snapshot(&mut self) -> Vec<(String, &'static str, String, Option<String>, bool)> {
+    pub fn vnrevival_text_snapshot(&mut self) -> Vec<(String, &'static str, String, Option<String>, bool, [f64; 5], bool)> {
         self.mutate_with_update_context(|context| {
             let mut output = Vec::new();
             let stage = DisplayObject::Stage(context.stage);
+            let view = context.stage.view_matrix();
+            let viewport = context.renderer.viewport_dimensions();
+            let width = f64::from(viewport.width.max(1));
+            let height = f64::from(viewport.height.max(1));
             Self::visit_vnrevival_text(stage, false, 0, &mut |id, kind, field| {
                 let text = field.text().to_utf8_lossy().into_owned();
                 if !text.trim().is_empty() {
                     let html = field.is_effectively_html()
                         .then(|| field.html_text().to_utf8_lossy().into_owned());
-                    output.push((id, kind, text, html, field.is_device_font()));
+                    let bounds = view * field.world_bounds(crate::display_object::BoundsMode::Engine);
+                    let size = field.new_text_format().size.unwrap_or(16.0);
+                    let geometry = [
+                        bounds.x_min.to_pixels() / width, bounds.y_min.to_pixels() / height,
+                        bounds.width().to_pixels() / width, bounds.height().to_pixels() / height,
+                        size * f64::from(view.d.abs()) / height,
+                    ];
+                    output.push((id, kind, text, html, field.is_device_font(), geometry, field.vnrevival_text_hidden()));
                 }
             });
             output
+        })
+    }
+
+    /// Hide only glyphs. The Flash field keeps its layout, background, and input behavior.
+    pub fn vnrevival_text_presentation(&mut self, id: &str, expected: &str, hidden: bool) -> bool {
+        self.mutate_with_update_context(|context| {
+            let mut applied = false;
+            let stage = DisplayObject::Stage(context.stage);
+            Self::visit_vnrevival_text(stage, false, 0, &mut |field_id, _, field| {
+                if field_id == id && field.text().to_utf8_lossy() == expected {
+                    if field.vnrevival_text_hidden() != hidden {
+                        field.vnrevival_set_text_hidden(hidden);
+                        *context.needs_render = true;
+                    }
+                    applied = true;
+                }
+            });
+            applied
         })
     }
 
