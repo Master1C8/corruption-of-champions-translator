@@ -10,27 +10,26 @@ export class TextSession {
   }
 
   poll() {
-    const current = this.#bridge.snapshot();
-    if (!Array.isArray(current)) return null;
-    if (this.#initialized && current.length === this.#fields.size && current.every(field => {
+    const fields = this.#bridge.snapshot();
+    if (!Array.isArray(fields)) return null;
+    if (this.#initialized && fields.length === this.#fields.size && fields.every(field => {
       const prior = this.#fields.get(field.id)?.displayed;
       return sameField(prior, field);
     })) return null;
 
+    const sceneChanged = !this.#initialized || !this.#matchesScene(fields);
     const previous = this.#fields;
     this.#fields = new Map();
     this.#initialized = true;
-    this.#generation++;
-    for (const field of current) {
+    if (sceneChanged) this.#generation++;
+    for (const field of fields) {
       const prior = previous.get(field.id);
       if (sameField(prior?.displayed, field)) {
-        if (!sameField(prior.original, field)) {
+        if (sceneChanged && !sameField(prior.original, field)) {
           this.#write(field, prior.original);
+          prior.displayed = this.#read(field.id) ?? field;
         }
-        this.#fields.set(field.id, {
-          original: prior.original,
-          displayed: this.#read(field.id) ?? field
-        });
+        this.#fields.set(field.id, prior);
       } else {
         this.#fields.set(field.id, { original: field, displayed: field });
       }
@@ -46,14 +45,21 @@ export class TextSession {
     const field = this.#fields.get(id);
     if (!field || sameField(field.displayed, replacement)) return false;
     const current = this.#bridge.snapshot();
-    if (!Array.isArray(current) || current.length !== this.#fields.size || !current.every(candidate =>
-      sameField(this.#fields.get(candidate.id)?.displayed, candidate)
-    )) return false;
+    if (!Array.isArray(current) || !this.#matchesScene(current)
+      || !sameField(field.displayed, current.find(candidate => candidate.id === id))) return false;
     if (!this.#write(field.displayed, replacement)) return false;
     const displayed = this.#read(id);
     if (!displayed) return false;
     field.displayed = displayed;
     return true;
+  }
+
+  #matchesScene(fields) {
+    // Hover tooltips have their own source lifecycle and can change within the same scene.
+    const current = fields.filter(field => field.kind !== "tooltip");
+    const previousCount = [...this.#fields.values()].filter(field => field.displayed.kind !== "tooltip").length;
+    return current.length === previousCount
+      && current.every(field => sameField(this.#fields.get(field.id)?.displayed, field));
   }
 
   #read(id) {

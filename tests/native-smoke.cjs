@@ -4,19 +4,19 @@ const { setTimeout: delay } = require("node:timers/promises");
 const player = 'document.querySelector("ruffle-player")?.ruffle()';
 const snapshot = `${player}?.callExternalInterface("vnrevivalTextSnapshot")`;
 
-async function waitFor(read, predicate, timeout = 15000) {
+async function waitFor(read, predicate, timeout = 15000, transition = "the Flash scene") {
   const end = Date.now() + timeout;
   do {
     const value = await read();
     if (predicate(value)) return value;
     await delay(100);
   } while (Date.now() < end);
-  throw new Error("Timed out waiting for the synthetic Flash scene.");
+  throw new Error(`Timed out waiting for ${transition}.`);
 }
 
 async function run(contents) {
   const execute = source => contents.executeJavaScript(source);
-  const initial = await waitFor(() => execute(snapshot), fields => fields?.length === 2);
+  const initial = await waitFor(() => execute(snapshot), fields => fields?.length === 2, 15000, "the initial fixture fields");
   const story = initial.find(field => field.kind === "story");
   const button = initial.find(field => field.kind === "control");
   assert.equal(story.text, "First scene");
@@ -25,9 +25,9 @@ async function run(contents) {
 
   const labelSelector = '[data-flash-kind="control"]';
   await waitFor(() => execute(`document.querySelector(${JSON.stringify(labelSelector)})?.firstChild?.nodeValue`),
-    text => text === "Continue");
+    text => text === "Continue", 15000, "the fixture button in the translator");
   await execute(`document.querySelector(${JSON.stringify(labelSelector)}).firstChild.nodeValue = "Далее"`);
-  await waitFor(() => execute(snapshot), fields => fields?.some(field => field.text === "Далее"));
+  await waitFor(() => execute(snapshot), fields => fields?.some(field => field.text === "Далее"), 15000, "the translated fixture button");
 
   const target = await execute(`(() => {
     const rect = document.querySelector("ruffle-player").getBoundingClientRect();
@@ -37,7 +37,17 @@ async function run(contents) {
   })()`);
   contents.debugger.attach();
   try {
-    await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...target });
+    const move = position => contents.debugger.sendCommand(
+      "Input.dispatchMouseEvent", { type: "mouseMoved", ...position });
+    const tooltipInMirror = () => execute(`!!document.querySelector('[data-flash-kind="tooltip"]')`);
+    const translatedButton = async () => (await execute(snapshot)).find(field => field.id === button.id)?.text;
+    await move(target);
+    await waitFor(tooltipInMirror, value => value === true, 4000, "the hover tooltip to appear");
+    assert.equal(await translatedButton(), "Далее", "Showing a tooltip must keep the translated button");
+    await move({ x: target.x + 350, y: target.y });
+    await waitFor(tooltipInMirror, value => value === false, 4000, "the hover tooltip to disappear");
+    assert.equal(await translatedButton(), "Далее", "Hiding a tooltip must keep the translated button");
+    await move(target);
     await contents.debugger.sendCommand("Input.dispatchMouseEvent",
       { type: "mousePressed", button: "left", clickCount: 1, ...target });
     await contents.debugger.sendCommand("Input.dispatchMouseEvent",

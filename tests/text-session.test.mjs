@@ -21,6 +21,10 @@ function setup() {
       }
     }),
     fields: () => fields,
+    hover: text => {
+      fields = fields.filter(field => field.kind !== "tooltip");
+      if (text) fields.push({ id: "3", kind: "tooltip", text });
+    },
     advance: () => { fields[0] = { ...fields[0], text: "Second scene", html: "<b>Second scene</b>" }; }
   };
 }
@@ -57,4 +61,31 @@ test("restores a surviving translated field while replacing scene sources", () =
   assert.equal(updated.fields[0].text, "Second scene");
   assert.equal(fields()[1].text, "Continue");
   assert.equal(updated.fields[1].text, "Continue");
+});
+
+test("hover changes preserve translated controls and invalidate only stale tooltip text", () => {
+  const { session, fields, hover } = setup();
+  const initial = session.poll();
+  const button = initial.fields[1];
+  hover("First hint");
+  assert.equal(session.apply(initial.generation, button.id, { ...button, text: "Далее" }), true);
+  const withTooltip = session.poll();
+  assert.equal(withTooltip.generation, initial.generation);
+  assert.equal(withTooltip.fields[1], button);
+  assert.equal(fields()[1].text, "Далее");
+
+  const firstHint = withTooltip.fields[2];
+  hover("Second hint");
+  assert.equal(session.apply(withTooltip.generation, firstHint.id, { ...firstHint, text: "Подсказка" }), false);
+  assert.equal(fields()[2].text, "Second hint");
+  const secondHint = session.poll().fields[2];
+  assert.equal(session.apply(withTooltip.generation, secondHint.id, { ...secondHint, text: "Другая подсказка" }), true);
+
+  hover();
+  const withoutTooltip = session.poll();
+  assert.equal(withoutTooltip.generation, initial.generation);
+  assert.equal(withoutTooltip.fields[1], button);
+  assert.equal(fields()[1].text, "Далее");
+  assert.equal(session.apply(initial.generation, button.id, button), true);
+  assert.equal(fields()[1].text, "Continue");
 });

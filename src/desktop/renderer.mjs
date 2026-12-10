@@ -2,6 +2,7 @@ import { TextSession } from "./text-session.mjs";
 
 const status = document.getElementById("status");
 const mirror = document.getElementById("text-fields");
+const mirroredFields = new Map();
 let generation = 0;
 let ready = false;
 
@@ -39,8 +40,26 @@ function mirrorField(field) {
 }
 
 function updateMirror(scene) {
-  generation = scene.generation;
-  mirror.replaceChildren(...scene.fields.map(mirrorField));
+  if (generation !== scene.generation) {
+    generation = scene.generation;
+    mirroredFields.clear();
+    mirror.replaceChildren();
+  }
+  const currentIds = new Set(scene.fields.map(field => field.id));
+  for (const [id, element] of mirroredFields) {
+    if (!currentIds.has(id)) {
+      element.remove();
+      mirroredFields.delete(id);
+    }
+  }
+  for (const field of scene.fields) {
+    const previous = mirroredFields.get(field.id);
+    if (previous?.source === field) continue;
+    const element = mirrorField(field);
+    if (previous) previous.replaceWith(element);
+    else mirror.append(element);
+    mirroredFields.set(field.id, element);
+  }
 }
 
 async function start() {

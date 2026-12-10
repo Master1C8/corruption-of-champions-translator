@@ -25,10 +25,32 @@ package {
             label.text = "Continue";
             label.width = 170;
             button.addChild(label);
+
+            var tooltip:TextField = new TextField();
+            tooltip.name = "mouseOverText";
+            tooltip.text = "Advance to the next scene";
+            tooltip.width = 200;
+            tooltip.y = 160;
+            tooltip.visible = false;
+            tooltip.mouseEnabled = false;
+            addChild(tooltip);
+            button.addEventListener(MouseEvent.ROLL_OVER, function(event:MouseEvent):void {
+                tooltip.visible = true;
+            });
+            button.addEventListener(MouseEvent.ROLL_OUT, function(event:MouseEvent):void {
+                tooltip.visible = false;
+            });
+
             button.addEventListener(MouseEvent.CLICK, function(event:MouseEvent):void {
                 scene.htmlText = "<i>Second scene</i>";
             });
             addChild(button);
+
+            var away:Sprite = new Sprite();
+            away.graphics.beginFill(0xEEEEEE);
+            away.graphics.drawRect(200, 100, 360, 40);
+            away.graphics.endFill();
+            addChild(away);
 
             var input:TextField = new TextField();
             input.name = "mainText";
