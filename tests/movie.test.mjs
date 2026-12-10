@@ -9,6 +9,7 @@ test("downloads only the recognized SWF bytes", async () => {
     sha256: createHash("sha256").update(bytes).digest("hex") };
   assert.deepEqual(await movie.fetchGame((url, options) => {
     assert.equal(url, expected.url);
+    assert.equal(options.headers["Accept-Encoding"], "identity");
     assert.equal(options.redirect, "error");
     return Promise.resolve(new Response(bytes));
   }, expected), bytes);

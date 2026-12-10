@@ -59,7 +59,12 @@ async function fetchGame(fetchMovie = fetch, expected = game) {
   const signal = AbortSignal.timeout(90000);
   let response;
   try {
-    response = await fetchMovie(expected.url, { redirect: "error", signal });
+    // Fenoxo can terminate the encoded response before the complete SWF arrives.
+    response = await fetchMovie(expected.url, {
+      headers: { "Accept-Encoding": "identity" },
+      redirect: "error",
+      signal
+    });
   } catch (cause) {
     throw downloadError(signal, cause);
   }

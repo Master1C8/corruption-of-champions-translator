@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { setTimeout: delay } = require("node:timers/promises");
+const { nativeImage } = require("electron");
 
 const player = 'document.querySelector("ruffle-player")?.ruffle()';
 const snapshot = `${player}?.callExternalInterface("vnrevivalTextSnapshot")`;
@@ -231,16 +232,35 @@ async function verifyTooltipOcclusion(contents) {
     const mask = await waitFor(() => execute(clip), value => value.startsWith("path"),
       4000, "the native tooltip occlusion mask");
     const pixels = async () => {
-      await execute("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-      return (await contents.capturePage(region)).toBitmap();
+      let previous;
+      return waitFor(async () => {
+        await execute("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        const capture = await contents.capturePage();
+        const scaleFactor = Math.max(...capture.getScaleFactors());
+        const image = nativeImage.createFromBuffer(capture.toPNG({ scaleFactor }));
+        const size = image.getSize();
+        const scaleX = size.width / viewport.width;
+        const scaleY = size.height / viewport.height;
+        const current = image.crop({
+          x: Math.round(region.x * scaleX),
+          y: Math.round(region.y * scaleY),
+          width: Math.round(region.width * scaleX),
+          height: Math.round(region.height * scaleY)
+        }).toBitmap();
+        const stable = previous?.equals(current);
+        previous = current;
+        return stable ? current : null;
+      }, Boolean, 4000, "a stable tooltip frame");
     };
     const clipped = await pixels();
-    const visibility = 'document.getElementById("translated-scene").style.visibility';
-    await execute(`${visibility} = "hidden"`);
+    const textColor = color => execute(`document.querySelectorAll("#translated-scene .translated-field")
+      .forEach(field => { field.style.color = ${JSON.stringify(color)}; })`);
+    // Preserve compositing and layout when making the translated glyphs invisible.
+    await textColor("transparent");
     try {
-      assert.ok(clipped.equals(await pixels()), "The popup interior must match the view with the story hidden.");
+      assert.ok(clipped.equals(await pixels()), "The popup interior must match the view with transparent translated glyphs.");
     } finally {
-      await execute(`${visibility} = ""`);
+      await textColor("");
     }
     await execute(`${clip} = "none"`);
     try {
