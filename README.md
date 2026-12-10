@@ -54,8 +54,8 @@ Browser save import and full gameplay coverage are pending. HTML fields
 whose parsed text differs from the Flash snapshot fall back to escaped
 translated text. Exact original markup is used when restoring the field.
 
-Chromium lays out right-to-left translations over their original Flash text
-fields. Those translations use plain text to preserve bidirectional ordering
-across segments. The Flash fields keep their original text and input behavior.
+Chromium lays out translated game text over its original Flash fields using
+the target language’s writing direction and system font fallbacks. The display
+uses plain text to preserve bidirectional ordering across segments. The Flash fields keep their original text and input behavior.
 The online smoke test checks Hebrew and Arabic controls, story scrolling, and
 restoration of the English display.

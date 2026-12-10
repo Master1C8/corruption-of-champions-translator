@@ -26,8 +26,14 @@ async function run(contents) {
   const labelSelector = '[data-flash-kind="control"]';
   await waitFor(() => execute(`document.querySelector(${JSON.stringify(labelSelector)})?.firstChild?.nodeValue`),
     text => text === "Continue", 15000, "the fixture button in the translator");
-  await execute(`document.querySelector(${JSON.stringify(labelSelector)}).firstChild.nodeValue = "Далее"`);
-  await waitFor(() => execute(snapshot), fields => fields?.some(field => field.text === "Далее"), 15000, "the translated fixture button");
+  await execute(`(() => {
+    const label = document.querySelector(${JSON.stringify(labelSelector)});
+    label.dataset.vnrevivalLanguage = "ru";
+    label.firstChild.nodeValue = "Далее";
+  })()`);
+  const labelText = () => execute('document.querySelector("#translated-text [data-kind=control]")?.textContent');
+  await waitFor(labelText, text => text === "Далее", 15000, "the translated fixture button");
+  await waitFor(() => execute(snapshot), fields => fields?.some(field => field.id === button.id && field.hidden));
 
   const target = await execute(`(() => {
     const rect = document.querySelector("ruffle-player").getBoundingClientRect();
@@ -40,7 +46,7 @@ async function run(contents) {
     const move = position => contents.debugger.sendCommand(
       "Input.dispatchMouseEvent", { type: "mouseMoved", ...position });
     const tooltipInMirror = () => execute(`!!document.querySelector('[data-flash-kind="tooltip"]')`);
-    const translatedButton = async () => (await execute(snapshot)).find(field => field.id === button.id)?.text;
+    const translatedButton = labelText;
     await move(target);
     await waitFor(tooltipInMirror, value => value === true, 4000, "the hover tooltip to appear");
     assert.equal(await translatedButton(), "Далее", "Showing a tooltip must keep the translated button");
@@ -106,8 +112,9 @@ async function runOnline(contents) {
     language.value = "ru";
     language.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await waitFor(() => execute(snapshot), fields => fields?.some(field =>
-    field.id === button.id && field.text.trim() === probeText && field.device_font));
+  await waitFor(() => execute('document.querySelector("#translated-text [data-kind=control]")?.textContent'),
+    text => text === probeText, 15000, "Russian display text");
+  assert.ok((await execute(snapshot)).some(field => field.id === button.id && field.hidden && field.text === button.text));
   await execute(`(() => {
     const language = document.getElementById("vnrevival-translator-coc1").shadowRoot.querySelector(".language");
     language.value = "en";
@@ -116,8 +123,8 @@ async function runOnline(contents) {
   await waitFor(() => execute(snapshot), fields => fields?.some(field =>
     field.id === button.id && field.text === button.text && field.html === button.html
     && field.device_font === button.device_font));
-  console.log("Fenoxo menu: mocked translation reached Flash and original text and font were restored");
-  for (const [language, sample] of [["he", "שלום 123 (Data)"], ["ar", "مرحبا 123 (Data)"]]) {
+  console.log("Fenoxo menu: translated Russian text displayed and original Flash text and font were restored");
+  for (const [language, sample] of [["zh", "开始冒险"], ["vi", "Bắt đầu nhiệm vụ"], ["he", "שלום 123 (Data)"], ["ar", "مرحبا 123 (Data)"]]) {
     await execute(`(() => {
       window.fetch = input => {
         const url = new URL(input, location.href);
@@ -133,7 +140,7 @@ async function runOnline(contents) {
       language.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
     const visual = await waitFor(() => execute(`(() => {
-      const item = [...document.querySelectorAll("#rtl-text .rtl-field")].find(
+      const item = [...document.querySelectorAll("#translated-text .translated-field")].find(
         node => node.textContent === ${JSON.stringify(sample)});
       if (!item) return null;
       const bounds = item.getBoundingClientRect();
@@ -147,13 +154,15 @@ async function runOnline(contents) {
         second: range.getBoundingClientRect().left,
         x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
     })()`), Boolean, 15000, `${language} display text`);
-    assert.equal(visual.direction, "rtl");
-    assert.ok(visual.first > visual.second, "RTL letters must advance right to left.");
+    const rtl = language === "he" || language === "ar";
+    assert.equal(visual.direction, rtl ? "rtl" : "ltr");
+    assert.ok(rtl ? visual.first > visual.second : visual.first < visual.second,
+      "The first two letters must advance in the selected writing direction.");
     assert.ok(visual.width > 0 && visual.height > 0);
     const flash = (await execute(snapshot)).find(field => field.id === button.id);
     assert.equal(flash.text, button.text);
     assert.equal(flash.hidden, true);
-    const storyOverlay = 'document.querySelector(\'#rtl-text [data-kind="story"]\')';
+    const storyOverlay = 'document.querySelector(\'#translated-text [data-kind="story"]\')';
     const storyBounds = await waitFor(() => execute(`(() => {
       const node = ${storyOverlay};
       if (!node) return null;
@@ -185,8 +194,8 @@ async function runOnline(contents) {
   })()`);
   await waitFor(() => execute(snapshot), fields => fields?.some(field =>
     field.id === button.id && field.text === button.text && !field.hidden));
-  assert.equal(await execute('document.querySelectorAll("#rtl-text .rtl-field").length'), 0);
-  console.log("Fenoxo menu: Hebrew, Arabic, and English restoration passed");
+  assert.equal(await execute('document.querySelectorAll("#translated-text .translated-field").length'), 0);
+  console.log("Fenoxo menu: Chinese, Vietnamese, Hebrew, Arabic, and English restoration passed");
 }
 
 async function retryDownload(contents) {

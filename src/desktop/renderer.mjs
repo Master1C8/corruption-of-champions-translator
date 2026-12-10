@@ -5,7 +5,7 @@ const statusMessage = document.getElementById("status-message");
 const retry = document.getElementById("retry-load");
 retry.addEventListener("click", () => location.reload());
 const mirror = document.getElementById("text-fields");
-const rtlLayer = document.getElementById("rtl-text");
+const translationLayer = document.getElementById("translated-text");
 const mirroredFields = new Map();
 let generation = 0;
 let ready = false;
@@ -100,8 +100,8 @@ async function start() {
   }
 
   function placeOverlay(element, [left, top, width, height, fontSize]) {
-    const pixels = Math.max(1, fontSize * rtlLayer.clientHeight);
-    const layout = [left, top, width, height, pixels, rtlLayer.clientWidth].join(",");
+    const pixels = Math.max(1, fontSize * translationLayer.clientHeight);
+    const layout = [left, top, width, height, pixels, translationLayer.clientWidth, element.lang].join(",");
     if (overlayLayouts.get(element) === layout) return;
     overlayLayouts.set(element, layout);
     element.style.left = `${left * 100}%`;
@@ -109,8 +109,10 @@ async function start() {
     element.style.width = `${width * 100}%`;
     element.style.height = `${height * 100}%`;
     element.style.fontSize = `${pixels}px`;
-    if (element.dataset.kind === "control" && element.scrollWidth > element.clientWidth) {
-      element.style.fontSize = `${Math.max(1, pixels * element.clientWidth / element.scrollWidth)}px`;
+    if (element.dataset.kind !== "story") {
+      const fit = Math.min(1, element.clientWidth / Math.max(1, element.scrollWidth),
+        element.clientHeight / Math.max(1, element.scrollHeight));
+      if (fit < 1) element.style.fontSize = `${Math.max(1, pixels * fit)}px`;
     }
   }
 
@@ -122,19 +124,26 @@ async function start() {
       if (!original || element.parentElement !== mirror) continue;
       const text = element.textContent;
       const language = element.dataset.vnrevivalLanguage;
-      if (text !== original.text && window.VNRevivalTranslationCore.isRtlLanguage(language)) {
+      const core = window.VNRevivalTranslationCore;
+      if (text !== original.text && language && language !== "en") {
         const field = bridge.currentField(generation, original.id);
         if (!field?.geometry || !present(field, true)) continue;
         let overlay = overlays.get(field.id);
         if (!overlay) {
           overlay = document.createElement("div");
-          overlay.className = "rtl-field";
+          overlay.className = "translated-field";
           overlay.dataset.kind = field.kind;
-          overlay.dir = "rtl";
-          rtlLayer.append(overlay);
+          translationLayer.append(overlay);
           overlays.set(field.id, overlay);
         }
-        overlay.lang = language;
+        if (overlay.lang !== language) {
+          overlay.lang = language;
+          overlay.dir = core.isRtlLanguage(language) ? "rtl" : "ltr";
+          overlay.style.fontFamily = core.fontFallbacks(language).map(font =>
+            font === "sans-serif" ? font : JSON.stringify(font)).join(", ");
+          overlay.style.lineHeight = core.isTallScriptLanguage(language) ? "1.35" : "1.25";
+          overlayLayouts.delete(overlay);
+        }
         if (overlay.textContent !== text) {
           overlay.textContent = text;
           overlayLayouts.delete(overlay);
