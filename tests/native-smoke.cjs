@@ -50,7 +50,7 @@ async function run(contents) {
     await move(target);
     await waitFor(tooltipInMirror, value => value === true, 4000, "the hover tooltip to appear");
     await waitFor(() => execute('document.getElementById("translated-scene").style.clipPath'),
-      value => value.startsWith("polygon"), 4000, "the tooltip background mask");
+      value => value.startsWith("path"), 4000, "the tooltip background mask");
     assert.equal(await translatedButton(), "Далее", "Showing a tooltip must keep the translated button");
     await move({ x: target.x + 350, y: target.y });
     await waitFor(tooltipInMirror, value => value === false, 4000, "the hover tooltip to disappear");
@@ -228,7 +228,7 @@ async function verifyTooltipOcclusion(contents) {
       width: Math.floor(Math.min(left + width, 1) * viewport.width) - x - 8,
       height: Math.floor(Math.min(top + height, 1) * viewport.height) - y - 8
     };
-    const mask = await waitFor(() => execute(clip), value => value.startsWith("polygon"),
+    const mask = await waitFor(() => execute(clip), value => value.startsWith("path"),
       4000, "the native tooltip occlusion mask");
     const pixels = async () => (await contents.capturePage(region)).toBitmap();
     const clipped = await pixels();

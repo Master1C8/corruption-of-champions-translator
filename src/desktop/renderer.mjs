@@ -3,13 +3,28 @@ import { TextSession } from "./text-session.mjs";
 const status = document.getElementById("status");
 const statusMessage = document.getElementById("status-message");
 const retry = document.getElementById("retry-load");
-retry.addEventListener("click", () => location.reload());
+const canvasRetry = "coc1-retry-with-canvas";
+const useCanvas = sessionStorage.getItem(canvasRetry) === "true";
+let retryWithCanvas = false;
+let startupTimer;
+retry.addEventListener("click", () => {
+  if (retryWithCanvas) sessionStorage.setItem(canvasRetry, "true");
+  location.reload();
+});
 const mirror = document.getElementById("text-fields");
 const translationLayer = document.getElementById("translated-text");
 const sceneLayer = document.getElementById("translated-scene");
 const mirroredFields = new Map();
 let generation = 0;
 let ready = false;
+
+function showStartupError(message, rendererError = false) {
+  clearTimeout(startupTimer);
+  statusMessage.textContent = message;
+  retryWithCanvas = rendererError && !useCanvas;
+  retry.textContent = retryWithCanvas ? "Retry with compatibility renderer" : "Retry";
+  retry.hidden = false;
+}
 
 // Use Flash markup for restoration. New text is escaped before passing it to Flash.
 function encodeText(text) {
@@ -106,12 +121,18 @@ async function start() {
     let clip = "";
     if (bounds) {
       const [x, y, width, height] = bounds;
-      const percent = value => `${Math.max(0, Math.min(value, 1)) * 100}%`;
-      const left = percent(x);
-      const top = percent(y);
-      const right = percent(x + width);
-      const bottom = percent(y + height);
-      clip = `polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})`;
+      const { width: sceneWidth, height: sceneHeight } = sceneLayer.getBoundingClientRect();
+      const scale = window.devicePixelRatio;
+      const left = Math.floor(Math.max(0, x) * sceneWidth * scale) / scale;
+      const top = Math.floor(Math.max(0, y) * sceneHeight * scale) / scale;
+      const right = Math.ceil(Math.min(1, x + width) * sceneWidth * scale) / scale;
+      const bottom = Math.ceil(Math.min(1, y + height) * sceneHeight * scale) / scale;
+      if (right > left && bottom > top) {
+        // Separate contours avoid a shared diagonal edge when cutting out the popup.
+        const outside = `M 0 0 H ${sceneWidth} V ${sceneHeight} H 0 Z`;
+        const popup = `M ${left} ${top} H ${right} V ${bottom} H ${left} Z`;
+        clip = `path(evenodd, "${outside} ${popup}")`;
+      }
     }
     if (sceneClip !== clip) {
       sceneLayer.style.clipPath = clip;
@@ -183,16 +204,28 @@ async function start() {
     }
   }).observe(mirror, { subtree: true, characterData: true });
 
-  const movie = await fetch("/movie.swf");
+  const movie = await fetch("/movie.swf", { signal: AbortSignal.timeout(105_000) });
   if (!movie.ok) throw new Error(await movie.text() || "Could not load the verified game from Fenoxo.");
-  await api.load({
-    data: new Uint8Array(await movie.arrayBuffer()),
-    swfFileName: "movie.swf",
-    autoplay: "on",
-    allowScriptAccess: false,
-    allowNetworking: "internal",
-    splashScreen: false
-  });
+  const data = new Uint8Array(await movie.arrayBuffer());
+  statusMessage.textContent = useCanvas ? "Starting the compatibility renderer…" : "Starting Ruffle…";
+  startupTimer = setTimeout(() => showStartupError("The game renderer is taking too long to start.", true), 45_000);
+  try {
+    await api.load({
+      data,
+      swfFileName: "movie.swf",
+      autoplay: "on",
+      allowScriptAccess: false,
+      allowNetworking: "internal",
+      splashScreen: false,
+      ...(useCanvas && { preferredRenderer: "canvas" })
+    });
+  } catch (error) {
+    showStartupError(error.message || "The game renderer failed to start.", true);
+    return;
+  }
+  clearTimeout(startupTimer);
+  if (retry.hidden) statusMessage.textContent = "Waiting for the game menu…";
+  startupTimer = setTimeout(() => showStartupError("The game did not expose any supported text fields.", true), 15_000);
   const timer = setInterval(() => {
     if (!player.isConnected) {
       clearInterval(timer);
@@ -219,18 +252,15 @@ async function start() {
       }
     }
     if (scene) updateMirror(scene);
-    ready = true;
-    status.hidden = true;
-  }, 100);
-  setTimeout(() => {
     if (!ready) {
-      statusMessage.textContent = "The game did not expose any supported text fields.";
-      retry.hidden = false;
+      clearTimeout(startupTimer);
+      ready = true;
+      status.hidden = true;
     }
-  }, 15000);
+  }, 100);
 }
 
 start().catch(error => {
-  statusMessage.textContent = error.message || "The game failed to start.";
-  retry.hidden = false;
+  showStartupError(error.name === "TimeoutError" ? "Getting the verified game data took too long."
+    : error.message || "The game failed to start.");
 });
