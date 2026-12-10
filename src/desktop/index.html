@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://translate.googleapis.com https://translate.google.com http://127.0.0.1:*; worker-src 'self' blob:; media-src 'self' blob: data:; font-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CoC1 Translator</title>
+  <link href="/shell.css" rel="stylesheet">
+</head>
+<body>
+  <main id="player"></main>
+  <p id="status" role="status">Loading Corruption of Champions…</p>
+  <div id="text-fields" aria-hidden="true" inert></div>
+  <script src="/ruffle/ruffle.js"></script>
+  <script src="/translator.bundle.js"></script>
+  <script type="module" src="/renderer.mjs"></script>
+</body>
+</html>

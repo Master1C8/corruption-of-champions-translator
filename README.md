@@ -1,0 +1,53 @@
+# CoC1 Translator
+
+Desktop realtime translator for the Fenoxo release of Corruption of Champions. The
+Electron shell hosts an isolated Ruffle player and loads the publisher's online
+SWF at runtime. The SHA-256 check limits the bridge to the examined game build.
+The repository contains no game files.
+
+The panel, providers, cache, and credential service are adapted from
+CoC2 Translator revision `3180aa24838b3d25c8cbe93ddc9c7b67430b9b98`.
+The original license is in `src/compat/LICENSE`. The two projects use separate
+settings, cache, and credentials. The Ruffle patch targets the pinned upstream
+revision in `scripts/patch-ruffle.py`.
+
+## Run a packaged build
+
+- macOS on Apple Silicon: extract the ZIP and open **CoC1 Translator.app**.
+- Windows x64: extract the full ZIP and open **CoC1 Translator.exe** inside
+  the extracted directory. Leave the resources alongside the EXE.
+
+Choose the target language in the panel. The app starts in English and loads
+the pinned online SWF from Fenoxo on each launch.
+
+## Development
+
+Requirements include Node.js 22+, Python 3, Java, Rust 1.100.1 with the
+`wasm32-unknown-unknown` target, and `wasm-bindgen` 0.2.127. Put the selected
+Java and Rust toolchain on PATH before running the Ruffle build.
+
+```sh
+npm ci
+scripts/build-ruffle.sh
+npm test
+npm run build:translator
+scripts/build-fixture.sh
+npm run test:native
+npm run test:online
+```
+
+The synthetic test uses an original AVM2 fixture. The online smoke test
+opens the verified Fenoxo build and uses a stub translation response to test
+the real menu fields. Both run in hidden Electron windows with separate
+temporary settings and without live translation requests. `npm start` loads
+the online game and uses the system Python for the development credential
+service.
+
+Build local archives with `scripts/package-macos.sh` on Apple Silicon or
+`scripts/package-windows.sh` for Windows x64. Both packages include the
+credential helper. The Chromium engine dominates archive size, and the
+packages omit source maps, compiler output, build dependencies, and the SWF.
+
+Browser save import and full gameplay coverage are pending. HTML fields
+whose parsed text differs from the Flash snapshot fall back to escaped
+translated text. Exact original markup is used when restoring the field.

@@ -1,0 +1,112 @@
+const assert = require("node:assert/strict");
+const { setTimeout: delay } = require("node:timers/promises");
+
+const player = 'document.querySelector("ruffle-player")?.ruffle()';
+const snapshot = `${player}?.callExternalInterface("vnrevivalTextSnapshot")`;
+
+async function waitFor(read, predicate, timeout = 15000) {
+  const end = Date.now() + timeout;
+  do {
+    const value = await read();
+    if (predicate(value)) return value;
+    await delay(100);
+  } while (Date.now() < end);
+  throw new Error("Timed out waiting for the synthetic Flash scene.");
+}
+
+async function run(contents) {
+  const execute = source => contents.executeJavaScript(source);
+  const initial = await waitFor(() => execute(snapshot), fields => fields?.length === 2);
+  const story = initial.find(field => field.kind === "story");
+  const button = initial.find(field => field.kind === "control");
+  assert.equal(story.text, "First scene");
+  assert.equal(button.text, "Continue");
+  assert.equal(await execute('window.__vnRevivalTranslator.gameId'), "coc1");
+
+  const labelSelector = '[data-flash-kind="control"]';
+  await waitFor(() => execute(`document.querySelector(${JSON.stringify(labelSelector)})?.firstChild?.nodeValue`),
+    text => text === "Continue");
+  await execute(`document.querySelector(${JSON.stringify(labelSelector)}).firstChild.nodeValue = "Далее"`);
+  await waitFor(() => execute(snapshot), fields => fields?.some(field => field.text === "Далее"));
+
+  const target = await execute(`(() => {
+    const rect = document.querySelector("ruffle-player").getBoundingClientRect();
+    const scale = Math.min(rect.width / 640, rect.height / 480);
+    return { x: Math.round((rect.width - 640 * scale) / 2 + 50 * scale),
+      y: Math.round((rect.height - 480 * scale) / 2 + 120 * scale) };
+  })()`);
+  contents.debugger.attach();
+  try {
+    await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...target });
+    await contents.debugger.sendCommand("Input.dispatchMouseEvent",
+      { type: "mousePressed", button: "left", clickCount: 1, ...target });
+    await contents.debugger.sendCommand("Input.dispatchMouseEvent",
+      { type: "mouseReleased", button: "left", clickCount: 1, ...target });
+  } finally {
+    contents.debugger.detach();
+  }
+  await waitFor(() => execute(snapshot), fields => fields?.some(field => field.text === "Second scene"));
+
+  const stale = { id: story.id, expected: story.text, expected_html: story.html,
+    replacement: "Old", replacement_html: "<b>Old</b>", device_font: true };
+  const applied = await execute(`${player}.callExternalInterface("vnrevivalTextWrite", ${JSON.stringify(stale)})`);
+  assert.equal(applied, false);
+  console.log("Synthetic AVM2 scene, translation bridge, button action, and stale write passed");
+}
+
+async function runOnline(contents) {
+  const execute = source => contents.executeJavaScript(source);
+  const probe = `(() => {
+    const player = document.querySelector("ruffle-player")?.ruffle();
+    return { status: document.getElementById("status")?.textContent,
+      ready: player?.readyState, suspended: player?.suspended, dimensions: [player?.metadata?.width, player?.metadata?.height],
+      fields: player?.callExternalInterface("vnrevivalTextSnapshot") };
+  })()`;
+  await waitFor(() => execute(probe), state => state?.ready === 2, 95000);
+  let result;
+  try {
+    result = await waitFor(() => execute(probe), state => state?.fields?.some(field => field.kind === "story")
+      && state.fields.some(field => field.kind === "control"), 12000);
+  } catch {
+    result = await execute(probe);
+  }
+  const initial = result.fields ?? [];
+  console.log("Fenoxo player:", JSON.stringify({ ready: result.ready, dimensions: result.dimensions,
+    status: result.status, suspended: result.suspended, bridgeFields: initial.length }));
+  const story = initial.find(field => field.kind === "story");
+  const button = initial.find(field => field.kind === "control");
+  assert.ok(story, "The Fenoxo SWF must expose its main text field.");
+  assert.ok(button, "The Fenoxo SWF must expose a clickable control label.");
+  assert.equal(await execute('window.__vnRevivalTranslator.gameId'), "coc1");
+  const counts = {};
+  for (const field of initial) counts[field.kind] = (counts[field.kind] ?? 0) + 1;
+  console.log("Fenoxo SWF boot capture:", JSON.stringify(counts));
+  const probeText = "Проверка";
+  await execute(`(() => {
+    const originalFetch = window.fetch;
+    window.fetch = (input, init) => {
+      const url = new URL(input, location.href);
+      if (url.host !== "translate.googleapis.com") return originalFetch(input, init);
+      const source = url.searchParams.get("q");
+      const translation = source === ${JSON.stringify(button.text.replace(/\s+/g, " ").trim())}
+        ? ${JSON.stringify(probeText)} : source;
+      return Promise.resolve(new Response(JSON.stringify([[[translation]]])));
+    };
+    const language = document.getElementById("vnrevival-translator-coc1").shadowRoot.querySelector(".language");
+    language.value = "ru";
+    language.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await waitFor(() => execute(snapshot), fields => fields?.some(field =>
+    field.id === button.id && field.text.trim() === probeText && field.device_font));
+  await execute(`(() => {
+    const language = document.getElementById("vnrevival-translator-coc1").shadowRoot.querySelector(".language");
+    language.value = "en";
+    language.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await waitFor(() => execute(snapshot), fields => fields?.some(field =>
+    field.id === button.id && field.text === button.text && field.html === button.html
+    && field.device_font === button.device_font));
+  console.log("Fenoxo menu: mocked translation reached Flash and original text and font were restored");
+}
+
+module.exports = { run, runOnline };

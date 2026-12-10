@@ -1,0 +1,17 @@
+{
+  "name": "coc1-translator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop realtime translator for the Fenoxo Corruption of Champions player",
+  "main": "src/desktop/main.cjs",
+  "scripts": {
+    "build:translator": "python3 scripts/build-translator.py",
+    "start": "npm run build:translator && electron .",
+    "test": "node --test tests/*.test.mjs",
+    "test:native": "electron . --fixture-smoke-test",
+    "test:online": "electron . --online-smoke-test"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

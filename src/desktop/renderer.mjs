@@ -1,0 +1,99 @@
+import { TextSession } from "./text-session.mjs";
+
+const status = document.getElementById("status");
+const mirror = document.getElementById("text-fields");
+let generation = 0;
+let ready = false;
+
+// Use Flash markup for restoration. New text is escaped before passing it to Flash.
+function encodeText(text) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replace(/\r\n|\r|\n/g, "<br>");
+}
+
+function mirrorField(field) {
+  const element = document.createElement("div");
+  element.dataset.flashKind = field.kind;
+  element.source = field;
+
+  if (field.html != null) {
+    const template = document.createElement("template");
+    template.innerHTML = field.html;
+    const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
+    const htmlNodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) htmlNodes.push(node);
+    // Match SWF text semantics before reusing the original markup structure.
+    if (htmlNodes.map(node => node.data).join("") === field.text) {
+      const mirrorNodes = htmlNodes.map(node => document.createTextNode(node.data));
+      element.append(...mirrorNodes);
+      element.rebuildHtml = () => {
+        for (const [index, node] of htmlNodes.entries()) node.data = mirrorNodes[index].data;
+        return template.innerHTML;
+      };
+      return element;
+    }
+  }
+
+  element.textContent = field.text;
+  return element;
+}
+
+function updateMirror(scene) {
+  generation = scene.generation;
+  mirror.replaceChildren(...scene.fields.map(mirrorField));
+}
+
+async function start() {
+  const ruffle = window.RufflePlayer?.newest();
+  if (!ruffle) throw new Error("The desktop build is missing its Ruffle player.");
+  const player = ruffle.createPlayer();
+  document.getElementById("player").append(player);
+  const api = player.ruffle();
+  const bridge = new TextSession({
+    snapshot: () => api.callExternalInterface("vnrevivalTextSnapshot"),
+    write: payload => api.callExternalInterface("vnrevivalTextWrite", payload)
+  });
+
+  new MutationObserver(records => {
+    const elements = new Set(records.filter(record => record.type === "characterData")
+      .map(record => record.target.parentElement));
+    for (const element of elements) {
+      const original = element?.source;
+      if (!original || element.parentElement !== mirror) continue;
+      const text = element.textContent;
+      const html = text === original.text ? original.html
+        : original.html == null ? null : (element.rebuildHtml?.() ?? encodeText(text));
+      const device_font = original.device_font || (text !== original.text && /[^\x00-\x7f]/.test(text));
+      bridge.apply(generation, original.id, { ...original, text, html, device_font });
+    }
+  }).observe(mirror, { subtree: true, characterData: true });
+
+  const movie = await fetch("/movie.swf");
+  if (!movie.ok) throw new Error("Could not load the verified game from Fenoxo.");
+  await api.load({
+    data: new Uint8Array(await movie.arrayBuffer()),
+    swfFileName: "movie.swf",
+    autoplay: "on",
+    allowScriptAccess: false,
+    allowNetworking: "internal",
+    splashScreen: false
+  });
+  const timer = setInterval(() => {
+    if (!player.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    const scene = bridge.poll();
+    if (!scene?.fields.length && !ready) return;
+    if (scene) updateMirror(scene);
+    ready = true;
+    status.hidden = true;
+  }, 100);
+  setTimeout(() => {
+    if (!ready) status.textContent = "The game did not expose any supported text fields.";
+  }, 15000);
+}
+
+start().catch(error => {
+  status.textContent = error.message || "The game failed to start.";
+});
