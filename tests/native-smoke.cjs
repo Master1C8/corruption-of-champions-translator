@@ -230,7 +230,10 @@ async function verifyTooltipOcclusion(contents) {
     };
     const mask = await waitFor(() => execute(clip), value => value.startsWith("path"),
       4000, "the native tooltip occlusion mask");
-    const pixels = async () => (await contents.capturePage(region)).toBitmap();
+    const pixels = async () => {
+      await execute("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      return (await contents.capturePage(region)).toBitmap();
+    };
     const clipped = await pixels();
     const visibility = 'document.getElementById("translated-scene").style.visibility';
     await execute(`${visibility} = "hidden"`);
