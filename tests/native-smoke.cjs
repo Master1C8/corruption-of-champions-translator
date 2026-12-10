@@ -119,4 +119,21 @@ async function runOnline(contents) {
   console.log("Fenoxo menu: mocked translation reached Flash and original text and font were restored");
 }
 
-module.exports = { run, runOnline };
+async function retryDownload(contents) {
+  const execute = source => contents.executeJavaScript(source);
+  await waitFor(() => execute(`(() => ({
+    error: document.getElementById("status-message")?.textContent,
+    retry: document.getElementById("retry-load")?.hidden === false
+  }))()`), state => state?.retry && state.error.includes("interrupted"), 15000, "the download error and retry button");
+  const reloaded = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Retry did not reload the player.")), 5000);
+    contents.once("did-finish-load", () => {
+      clearTimeout(timeout);
+      resolve();
+    });
+  });
+  await execute('document.getElementById("retry-load").click()');
+  await reloaded;
+}
+
+module.exports = { run, runOnline, retryDownload };

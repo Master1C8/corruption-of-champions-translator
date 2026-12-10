@@ -18,7 +18,9 @@ revision in `scripts/patch-ruffle.py`.
   the extracted directory. Leave the resources alongside the EXE.
 
 Choose the target language in the panel. The app starts in English and loads
-the pinned online SWF from Fenoxo on each launch.
+the pinned online SWF from Fenoxo on the first launch and verifies the SHA-256
+of the local copy on subsequent launches. A download error offers a retry.
+The game cache is separate from the translation cache.
 
 ## Development
 

@@ -3,7 +3,7 @@ const { readFile, access } = require("node:fs/promises");
 const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
-const { fetchGame } = require("./movie.cjs");
+const { fetchGame, gameCachePath, loadGame } = require("./movie.cjs");
 const { startLocalService } = require("./local-service.cjs");
 
 const root = path.resolve(__dirname, "../..");
@@ -12,6 +12,7 @@ const ruffle = path.join(build, "ruffle/web/packages/selfhosted/dist");
 const appURL = "coc1://player/";
 const packaged = root === path.join(process.resourcesPath, "app");
 const smoke = !packaged && app.commandLine.hasSwitch("fixture-smoke-test");
+let failFirstDownload = smoke && app.commandLine.hasSwitch("retry-download");
 const onlineSmoke = !packaged && app.commandLine.hasSwitch("online-smoke-test");
 const cachedSmoke = onlineSmoke && app.commandLine.hasSwitch("cached-swf");
 const check = app.commandLine.hasSwitch("check-installation");
@@ -23,6 +24,14 @@ const files = new Map([
   ["/renderer.mjs", "renderer.mjs"],
   ["/text-session.mjs", "text-session.mjs"]
 ]);
+let pendingGame;
+
+function getGame() {
+  if (!pendingGame) {
+    pendingGame = loadGame(gameCachePath(app.getPath("userData"))).finally(() => { pendingGame = null; });
+  }
+  return pendingGame;
+}
 const mime = {
   ".html": "text/html",
   ".css": "text/css",
@@ -50,15 +59,21 @@ async function handleRequest(request) {
   if (request.method !== "GET" || url.host !== "player") return new Response(null, { status: 404 });
   if (url.pathname === "/movie.swf") {
     try {
+      if (failFirstDownload) {
+        failFirstDownload = false;
+        throw new Error("The connection to Fenoxo was interrupted while downloading the game.");
+      }
       const bytes = smoke ? await readFile(path.join(build, "fixture", "BridgeFixture.swf"))
         : cachedSmoke ? await readFile(path.join(build, "online", "verified.swf"))
-        : await fetchGame();
+        : onlineSmoke ? await fetchGame() : await getGame();
       return new Response(bytes, {
         headers: { "Content-Type": "application/x-shockwave-flash" }
       });
     } catch (error) {
-      console.error("Could not load the verified Fenoxo SWF:", error.message);
-      return new Response(null, { status: 502 });
+      console.error("Could not load the verified Fenoxo SWF:", error.message, error.cause?.code || "");
+      return new Response(error.message, {
+        status: 502, headers: { "Content-Type": "text/plain; charset=utf-8" }
+      });
     }
   }
   const file = staticPath(url.pathname);
@@ -118,10 +133,13 @@ async function start() {
     });
   }
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  window.webContents.on("will-navigate", event => event.preventDefault());
+  window.webContents.on("will-navigate", (event, url) => {
+    if ((event.url ?? url) !== appURL) event.preventDefault();
+  });
   await window.loadURL(appURL);
   if (smoke || onlineSmoke) {
     const tests = require("../../tests/native-smoke.cjs");
+    if (smoke && app.commandLine.hasSwitch("retry-download")) await tests.retryDownload(window.webContents);
     await (smoke ? tests.run(window.webContents) : tests.runOnline(window.webContents));
     app.quit();
   }

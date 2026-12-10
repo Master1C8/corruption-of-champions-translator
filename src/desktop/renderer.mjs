@@ -1,6 +1,9 @@
 import { TextSession } from "./text-session.mjs";
 
 const status = document.getElementById("status");
+const statusMessage = document.getElementById("status-message");
+const retry = document.getElementById("retry-load");
+retry.addEventListener("click", () => location.reload());
 const mirror = document.getElementById("text-fields");
 const mirroredFields = new Map();
 let generation = 0;
@@ -88,7 +91,7 @@ async function start() {
   }).observe(mirror, { subtree: true, characterData: true });
 
   const movie = await fetch("/movie.swf");
-  if (!movie.ok) throw new Error("Could not load the verified game from Fenoxo.");
+  if (!movie.ok) throw new Error(await movie.text() || "Could not load the verified game from Fenoxo.");
   await api.load({
     data: new Uint8Array(await movie.arrayBuffer()),
     swfFileName: "movie.swf",
@@ -109,10 +112,14 @@ async function start() {
     status.hidden = true;
   }, 100);
   setTimeout(() => {
-    if (!ready) status.textContent = "The game did not expose any supported text fields.";
+    if (!ready) {
+      statusMessage.textContent = "The game did not expose any supported text fields.";
+      retry.hidden = false;
+    }
   }, 15000);
 }
 
 start().catch(error => {
-  status.textContent = error.message || "The game failed to start.";
+  statusMessage.textContent = error.message || "The game failed to start.";
+  retry.hidden = false;
 });

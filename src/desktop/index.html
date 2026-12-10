@@ -9,7 +9,10 @@
 </head>
 <body>
   <main id="player"></main>
-  <p id="status" role="status">Loading Corruption of Champions…</p>
+  <div id="status">
+    <span id="status-message" role="status">Loading Corruption of Champions…</span>
+    <button id="retry-load" type="button" hidden>Retry download</button>
+  </div>
   <div id="text-fields" aria-hidden="true" inert></div>
   <script src="/ruffle/ruffle.js"></script>
   <script src="/translator.bundle.js"></script>
