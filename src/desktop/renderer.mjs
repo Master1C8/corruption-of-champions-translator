@@ -205,10 +205,29 @@ async function start() {
   }).observe(mirror, { subtree: true, characterData: true });
 
   const movie = await fetch("/movie.swf", { signal: AbortSignal.timeout(105_000) });
-  if (!movie.ok) throw new Error(await movie.text() || "Could not load the verified game from Fenoxo.");
-  const data = new Uint8Array(await movie.arrayBuffer());
+  if (!movie.ok) throw new Error(await movie.text() || "Could not load the game from Fenoxo.");
+  const candidate = movie.headers.get("X-CoC1-Candidate");
+  const canRollBack = movie.headers.has("X-CoC1-Can-Roll-Back");
+  let failed = false;
+  function failStartup(message) {
+    if (ready || failed) return;
+    failed = true;
+    if (canRollBack) {
+      statusMessage.textContent = "Restoring the last working game…";
+      window.__coc1Movie.rollBack(candidate);
+    } else {
+      showStartupError(message, true);
+    }
+  }
+  let data;
+  try {
+    data = new Uint8Array(await movie.arrayBuffer());
+  } catch (error) {
+    failStartup(error.message || "Could not read the game file.");
+    return;
+  }
   statusMessage.textContent = useCanvas ? "Starting the compatibility renderer…" : "Starting Ruffle…";
-  startupTimer = setTimeout(() => showStartupError("The game renderer is taking too long to start.", true), 45_000);
+  startupTimer = setTimeout(() => failStartup("The game renderer is taking too long to start."), 45_000);
   try {
     await api.load({
       data,
@@ -220,20 +239,30 @@ async function start() {
       ...(useCanvas && { preferredRenderer: "canvas" })
     });
   } catch (error) {
-    showStartupError(error.message || "The game renderer failed to start.", true);
+    failStartup(error.message || "The game renderer failed to start.");
     return;
   }
+  if (failed) return;
   clearTimeout(startupTimer);
   if (retry.hidden) statusMessage.textContent = "Waiting for the game menu…";
-  startupTimer = setTimeout(() => showStartupError("The game did not expose any supported text fields.", true), 15_000);
+  startupTimer = setTimeout(() => failStartup("The game did not expose its story text and controls."), 15_000);
   const timer = setInterval(() => {
-    if (!player.isConnected) {
+    if (failed || !player.isConnected) {
       clearInterval(timer);
       return;
     }
-    const fields = snapshot();
-    const scene = bridge.poll(fields);
-    if (!scene?.fields.length && !ready) return;
+    let fields;
+    let scene;
+    try {
+      fields = snapshot();
+      scene = bridge.poll(fields);
+    } catch (error) {
+      if (ready) throw error;
+      failStartup(error.message || "The game did not expose any supported text fields.");
+      return;
+    }
+    if (!ready && (!scene?.fields.some(field => field.kind === "story" && field.text.trim())
+      || !scene.fields.some(field => field.kind === "control" && field.text.trim()))) return;
     if (Array.isArray(fields)) {
       clipBehindTooltip(fields);
       if (scene && scene.generation !== generation) {
@@ -256,11 +285,12 @@ async function start() {
       clearTimeout(startupTimer);
       ready = true;
       status.hidden = true;
+      if (candidate) window.__coc1Movie.confirm(candidate).catch(console.error);
     }
   }, 100);
 }
 
 start().catch(error => {
-  showStartupError(error.name === "TimeoutError" ? "Getting the verified game data took too long."
+  showStartupError(error.name === "TimeoutError" ? "Getting the game data took too long."
     : error.message || "The game failed to start.");
 });

@@ -2,8 +2,9 @@
 
 Desktop realtime translator for the Fenoxo release of Corruption of Champions. The
 Electron shell hosts an isolated Ruffle player and loads the publisher's online
-SWF at runtime. The SHA-256 check limits the bridge to the examined game build.
-The repository contains no game files.
+SWF at runtime. It tries updated game files in the isolated player and keeps the
+last copy that starts with working story text and controls. The repository
+contains no game files.
 
 The panel, providers, cache, and credential service are adapted from
 CoC2 Translator revision `3180aa24838b3d25c8cbe93ddc9c7b67430b9b98`.
@@ -20,11 +21,12 @@ See the [0.1.7 recovery record](ARCHIVE.md) for release checksums and rebuild st
   the extracted directory. Leave the resources alongside the EXE.
 
 Choose the target language in the panel. The app starts in English and loads
-the pinned online SWF from Fenoxo on the first launch and verifies the SHA-256
-of the local copy on subsequent launches. A download error offers a retry.
-The game cache is separate from the translation cache. If Ruffle fails to start
-or the game menu does not load, the retry button can reopen the player with its
-Canvas compatibility renderer.
+the current online SWF from Fenoxo on each launch. If the update cannot be
+downloaded or its menu does not expose supported story text and controls, the
+app uses the last working cached copy. Existing verified caches still work.
+On a first launch with no cached game, a failure offers a retry. If Ruffle
+fails to start or the menu does not load, the retry button can use its Canvas
+compatibility renderer. The game cache is separate from the translation cache.
 
 ## Development
 
@@ -45,7 +47,10 @@ npm run test:online
 The synthetic test uses an original AVM2 fixture. The online smoke test
 opens the verified Fenoxo build and uses a stub translation response to test
 the real menu fields. Both run in hidden Electron windows with separate
-temporary settings and without live translation requests. `npm start` loads
+temporary settings and without live translation requests. To test the update
+and rollback path with a preserved Fenoxo SWF, put it in
+`.build/online/verified.swf` and run
+`./node_modules/.bin/electron . --movie-update-smoke-test`. `npm start` loads
 the online game and uses the system Python for the development credential
 service.
 

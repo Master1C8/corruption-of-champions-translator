@@ -3,7 +3,7 @@ const { readFile, access } = require("node:fs/promises");
 const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
-const { fetchGame, gameCachePath, loadGame } = require("./movie.cjs");
+const { fetchGame, MovieCache } = require("./movie.cjs");
 const { startLocalService } = require("./local-service.cjs");
 
 const root = path.resolve(__dirname, "../..");
@@ -15,23 +15,26 @@ const smoke = !packaged && app.commandLine.hasSwitch("fixture-smoke-test");
 let failFirstDownload = smoke && app.commandLine.hasSwitch("retry-download");
 const onlineSmoke = !packaged && app.commandLine.hasSwitch("online-smoke-test");
 const cachedSmoke = onlineSmoke && app.commandLine.hasSwitch("cached-swf");
+const updateSmoke = !packaged && app.commandLine.hasSwitch("movie-update-smoke-test");
+const nativeSmoke = smoke || onlineSmoke || updateSmoke;
 const check = app.commandLine.hasSwitch("check-installation");
 let localService;
-if (smoke || onlineSmoke || check) app.setPath("userData", mkdtempSync(path.join(tmpdir(), "coc1-smoke-")));
+if (nativeSmoke || check) app.setPath("userData", mkdtempSync(path.join(tmpdir(), "coc1-smoke-")));
 const files = new Map([
   ["/", "index.html"],
   ["/shell.css", "shell.css"],
   ["/renderer.mjs", "renderer.mjs"],
   ["/text-session.mjs", "text-session.mjs"]
 ]);
-let pendingGame;
+const archivedMovie = path.join(build, "online", "verified.swf");
+let smokeDownloads = 0;
+const movieCache = new MovieCache(app.getPath("userData"), updateSmoke ? () => {
+  if (++smokeDownloads === 1) return readFile(archivedMovie);
+  // Plausible Flash header, invalid compressed payload.
+  return Buffer.from([67, 87, 83, 10, 32, 0, 0, 0, 0, 0, 0, 0]);
+} : undefined);
+let loadWorkingCopy = false;
 
-function getGame() {
-  if (!pendingGame) {
-    pendingGame = loadGame(gameCachePath(app.getPath("userData"))).finally(() => { pendingGame = null; });
-  }
-  return pendingGame;
-}
 const mime = {
   ".html": "text/html",
   ".css": "text/css",
@@ -59,18 +62,22 @@ async function handleRequest(request) {
   if (request.method !== "GET" || url.host !== "player") return new Response(null, { status: 404 });
   if (url.pathname === "/movie.swf") {
     try {
+      const fallback = loadWorkingCopy;
+      loadWorkingCopy = false;
       if (failFirstDownload) {
         failFirstDownload = false;
         throw new Error("The connection to Fenoxo was interrupted while downloading the game.");
       }
-      const bytes = smoke ? await readFile(path.join(build, "fixture", "BridgeFixture.swf"))
-        : cachedSmoke ? await readFile(path.join(build, "online", "verified.swf"))
-        : onlineSmoke ? await fetchGame() : await getGame();
-      return new Response(bytes, {
-        headers: { "Content-Type": "application/x-shockwave-flash" }
-      });
+      const movie = smoke ? { bytes: await readFile(path.join(build, "fixture", "BridgeFixture.swf")) }
+        : cachedSmoke ? { bytes: await readFile(archivedMovie) }
+        : onlineSmoke ? { bytes: await fetchGame() }
+        : await movieCache.open({ fallback });
+      const headers = { "Content-Type": "application/x-shockwave-flash", "Cache-Control": "no-store" };
+      if (movie.token) headers["X-CoC1-Candidate"] = movie.token;
+      if (movie.canRollBack) headers["X-CoC1-Can-Roll-Back"] = "1";
+      return new Response(movie.bytes, { headers });
     } catch (error) {
-      console.error("Could not load the verified Fenoxo SWF:", error.message, error.cause?.code || "");
+      console.error("Could not load the Fenoxo SWF:", error.message, error.cause?.code || "");
       return new Response(error.message, {
         status: 502, headers: { "Content-Type": "text/plain; charset=utf-8" }
       });
@@ -92,7 +99,7 @@ async function start() {
     throw new Error("The modified Ruffle bundle is missing. Run scripts/build-ruffle.sh.");
   });
   protocol.handle("coc1", handleRequest);
-  if (!smoke && !onlineSmoke) {
+  if (!nativeSmoke) {
     localService = await startLocalService(app.getPath("userData"), packaged ? process.resourcesPath : null);
   }
   if (check) {
@@ -113,15 +120,26 @@ async function start() {
     show: !smoke && !onlineSmoke,
     webPreferences: {
       sandbox: true, contextIsolation: true, nodeIntegration: false,
-      backgroundThrottling: !smoke && !onlineSmoke, preload: path.join(__dirname, "preload.cjs")
+      backgroundThrottling: !nativeSmoke, preload: path.join(__dirname, "preload.cjs")
     }
   });
-  ipcMain.on("translator-local-service", event => {
+  function isMainFrame(event) {
     const sender = event.senderFrame;
-    event.returnValue = event.sender === window.webContents && sender === window.webContents.mainFrame
-      && sender.url === appURL ? localService?.info ?? null : null;
+    return event.sender === window.webContents && sender === window.webContents.mainFrame && sender.url === appURL;
+  }
+  ipcMain.on("translator-local-service", event => {
+    event.returnValue = isMainFrame(event) ? localService?.info ?? null : null;
   });
-  if (smoke || onlineSmoke) {
+  ipcMain.handle("coc1-movie-ready", async (event, token) => {
+    if (!isMainFrame(event)) return false;
+    try {
+      return await movieCache.confirm(token);
+    } catch (error) {
+      console.error("The running game could not be cached:", error.message);
+      return false;
+    }
+  });
+  if (nativeSmoke) {
     window.webContents.session.webRequest.onBeforeRequest(
       { urls: ["http://*/*", "https://*/*"] }, (_details, callback) => callback({ cancel: true })
     );
@@ -136,11 +154,26 @@ async function start() {
   window.webContents.on("will-navigate", (event, url) => {
     if ((event.url ?? url) !== appURL) event.preventDefault();
   });
+  function rollBack(token) {
+    const candidate = movieCache.pending;
+    if (!candidate?.canRollBack || candidate.token !== token || loadWorkingCopy) return;
+    loadWorkingCopy = true;
+    window.loadURL(appURL).catch(error => console.error("Game recovery failed:", error.message));
+  }
+  ipcMain.on("coc1-movie-failed", (event, token) => {
+    if (isMainFrame(event)) rollBack(token);
+  });
+  window.webContents.on("render-process-gone", () => rollBack(movieCache.pending?.token));
   await window.loadURL(appURL);
-  if (smoke || onlineSmoke) {
+  if (nativeSmoke) {
     const tests = require("../../tests/native-smoke.cjs");
     if (smoke && app.commandLine.hasSwitch("retry-download")) await tests.retryDownload(window.webContents);
-    await (smoke ? tests.run(window.webContents) : tests.runOnline(window.webContents));
+    if (updateSmoke) {
+      await tests.runUpdate(window.webContents, () => movieCache.readWorking(), () => smokeDownloads,
+        await readFile(archivedMovie));
+    } else {
+      await (smoke ? tests.run(window.webContents) : tests.runOnline(window.webContents));
+    }
     app.quit();
   }
 }

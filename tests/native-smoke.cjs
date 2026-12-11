@@ -294,4 +294,24 @@ async function retryDownload(contents) {
   await reloaded;
 }
 
-module.exports = { run, runOnline, retryDownload };
+async function runUpdate(contents, readWorking, downloads, archived) {
+  await waitFor(readWorking, working => archived.equals(working ?? Buffer.alloc(0)), 95000,
+    "the original Fenoxo SWF to be promoted only after its menu rendered");
+  await contents.loadURL("coc1://player/");
+  const read = () => contents.executeJavaScript(`(() => {
+    const status = document.getElementById("status");
+    return { ready: status?.hidden, message: document.getElementById("status-message")?.textContent };
+  })()`);
+  try {
+    await waitFor(read, state => downloads() === 2 && state.ready === true,
+      75000, "the original menu after rollback");
+  } catch (error) {
+    throw new Error(`${error.message} Downloads: ${downloads()}. Player: ${JSON.stringify(await read())}`);
+  }
+  await runOnline(contents);
+  assert.equal(downloads(), 2, "one bad update must be followed by a cached load");
+  assert.deepEqual(await readWorking(), archived, "a rejected update must preserve the accepted original");
+  console.log("Failed SWF update rolled back automatically to the original Fenoxo build");
+}
+
+module.exports = { run, runOnline, runUpdate, retryDownload };
