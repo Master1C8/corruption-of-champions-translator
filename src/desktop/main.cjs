@@ -1,8 +1,9 @@
-const { app, BrowserWindow, ipcMain, protocol } = require("electron");
+const { app, BrowserWindow, ipcMain, protocol, shell } = require("electron");
 const { readFile, access } = require("node:fs/promises");
 const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
+const { contactWindowHandler } = require("./contacts.cjs");
 const { fetchGame, MovieCache } = require("./movie.cjs");
 const { startLocalService } = require("./local-service.cjs");
 
@@ -150,7 +151,7 @@ async function start() {
       if (diagnostic) console.log("Ruffle diagnostic:", [...new Set(diagnostic)].join(", "));
     });
   }
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.setWindowOpenHandler(contactWindowHandler(url => shell.openExternal(url)));
   window.webContents.on("will-navigate", (event, url) => {
     if ((event.url ?? url) !== appURL) event.preventDefault();
   });
