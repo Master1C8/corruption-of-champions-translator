@@ -27,4 +27,6 @@ paths = (
     vendor / "src/panel-view.js", vendor / "src/translator-runtime.js",
 )
 bundle = "\n".join(path.read_text().replace("__VERSION__", version) for path in paths)
+subprocess.run([sys.executable, root / "scripts/check_discord.py", vendor / "src/panel-view.js",
+                *[p for p in paths if p.name != "panel-view.js"], vendor / "src/local_service.py"], check=True)
 (build / "translator.bundle.js").write_text(bundle)
